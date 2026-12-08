@@ -37,16 +37,6 @@ const initialMandates = {
   nova: { active: true, perTxn: 12000, daily: 45000, spent: 12600, from: 6, to: 23, merchants: ['Air India', 'IRCTC', 'Uber', 'MakeMyTrip'] },
   kepler: { active: false, perTxn: 3000, daily: 9000, spent: 0, from: 8, to: 20, merchants: ['Amazon Fresh', 'Swiggy'] }
 };
-const addMerchant = () => {
-  const name = merchantDraft.trim();
-  if (!name) return;
-  if (mandate.merchants.some((item) => item.toLowerCase() === name.toLowerCase())) {
-    notify('That merchant is already on this allowlist.');
-    return;
-  }
-  change('merchants', [...mandate.merchants, name]);
-  setMerchantDraft('');
-};
 
 const initialTransactions = [
   { id: 'AS-2048', agentId: 'atlas', agent: 'Atlas Shopper', merchant: 'Amazon Fresh', amount: 1840, hour: 14, decision: 'APPROVED', risk: 8, trust: 92, latency: 84, time: '10:42:18', reason: 'Known merchant · within mandate', synthetic: true },
@@ -106,6 +96,83 @@ function Badge({ tone = 'neutral', children, dot = false }) {
   return <span className={`badge badge-${tone}`}>{dot && <i />}{children}</span>;
 }
 
+function ActionMenu({ label, items, buttonClassName = 'more-button', containerClassName = '', trigger }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`action-menu ${containerClassName}`} onKeyDown={(event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        event.currentTarget.querySelector('button')?.focus();
+      }
+    }}>
+      <button
+        type="button"
+        className={buttonClassName}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {trigger}
+      </button>
+      {open && <div className="action-menu-popover" role="menu">
+        {items.map(({ label: itemLabel, icon: Icon, onSelect }) => (
+          <button
+            type="button"
+            role="menuitem"
+            key={itemLabel}
+            onClick={() => {
+              setOpen(false);
+              onSelect();
+            }}
+          >
+            {Icon && <Icon size={14} aria-hidden="true" />}
+            <span>{itemLabel}</span>
+          </button>
+        ))}
+      </div>}
+    </div>
+  );
+}
+
+function AgentRegistrationDialog({ onClose, onRegister }) {
+  const [name, setName] = useState('');
+  const [type, setType] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = (event) => {
+    event.preventDefault();
+    const message = onRegister(name, type);
+    if (message) setError(message);
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="agent-dialog" role="dialog" aria-modal="true" aria-labelledby="register-agent-title">
+        <div className="dialog-heading">
+          <div><h2 id="register-agent-title">Register an agent</h2><p>Create a local identity and editable mandate.</p></div>
+          <button type="button" className="more-button" aria-label="Close registration" onClick={onClose}><X size={17} /></button>
+        </div>
+        <form className="dialog-form" onSubmit={submit}>
+          <label className="field">Agent name
+            <input autoFocus maxLength={60} required value={name} onChange={(event) => { setName(event.target.value); setError(''); }} placeholder="e.g. Atlas Shopper" />
+          </label>
+          <label className="field">Agent type
+            <input maxLength={40} value={type} onChange={(event) => setType(event.target.value)} placeholder="e.g. Commerce" />
+          </label>
+          <p className="dialog-note">This creates a simulated identity only. No keys or credentials are issued.</p>
+          {error && <p className="dialog-error" role="alert">{error}</p>}
+          <div className="dialog-actions">
+            <button type="button" className="button button-subtle" onClick={onClose}>Cancel</button>
+            <button type="submit" className="button button-primary"><Plus size={14} />Register locally</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
 function SectionTitle({ title, description, action }) {
   return (
     <div className="section-title">
@@ -154,9 +221,10 @@ function ChartTooltip({ active, payload, label }) {
 
 function App() {
   const [view, setView] = useState('overview');
-  const [agents] = useState(initialAgents);
+  const [agents, setAgents] = useState(initialAgents);
   const [mandates, setMandates] = useState(initialMandates);
   const [transactions, setTransactions] = useState(initialTransactions);
+  const [mandateSelection, setMandateSelection] = useState('atlas');
   const [payload, setPayload] = useState(initialPayload);
   const [pipeline, setPipeline] = useState({ step: -1, state: 'idle' });
   const [result, setResult] = useState(null);
@@ -166,6 +234,7 @@ function App() {
   const [threshold, setThreshold] = useState(55);
   const [toast, setToast] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
+  const [registrationOpen, setRegistrationOpen] = useState(false);
   const toastTimer = useRef(null);
   const txCounter = useRef(2049);
 
@@ -202,6 +271,48 @@ function App() {
         [field]: value
       }
     }));
+  };
+
+  const toggleAgentAccess = (agentId) => {
+    const mandate = mandates[agentId];
+    if (!mandate) return;
+    const active = !mandate.active;
+    updateMandate(agentId, 'active', active);
+    setAgents((current) => current.map((agent) => agent.id === agentId
+      ? { ...agent, active, lastSeen: active ? 'Just restored' : 'Revoked · just now' }
+      : agent));
+    const agent = agents.find((item) => item.id === agentId);
+    notify(active ? `${agent?.name || 'Agent'} access restored.` : `${agent?.name || 'Agent'} access revoked.`);
+  };
+
+  const registerAgent = (nameInput, typeInput) => {
+    const name = nameInput.trim();
+    if (!name) return 'Enter an agent name to continue.';
+    if (agents.some((agent) => agent.name.toLowerCase() === name.toLowerCase())) {
+      return 'An agent with that name is already registered.';
+    }
+    const id = `agent-${Date.now().toString(36)}`;
+    const initials = name.split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('');
+    const hues = ['citron', 'amber', 'rust'];
+    const agent = {
+      id,
+      name,
+      type: typeInput.trim() || 'General',
+      initials: initials || 'AG',
+      hue: hues[agents.length % hues.length],
+      active: true,
+      trust: 100,
+      lastSeen: 'Just registered'
+    };
+    setAgents((current) => [...current, agent]);
+    setMandates((current) => ({
+      ...current,
+      [id]: { active: true, perTxn: 5000, daily: 25000, spent: 0, from: 7, to: 22, merchants: [] }
+    }));
+    setMandateSelection(id);
+    setRegistrationOpen(false);
+    notify(`${name} registered in the local sandbox.`);
+    return '';
   };
 
   const evaluate = (intent) => {
@@ -293,7 +404,7 @@ function App() {
     setResult(tx);
     setRunning(false);
     setActiveTab('response');
-    setView('simulator');
+    goto('simulator');
     notify(`${tx.id} · ${tx.decision.toLowerCase()} by local policy`);
   };
 
@@ -326,6 +437,63 @@ function App() {
     setMobileNav(false);
   };
 
+  const openApproval = (transaction) => {
+    setSelectedApproval(transaction);
+    goto('approvals');
+  };
+
+  const manageAgent = (agentId) => {
+    setMandateSelection(agentId);
+    goto('mandates');
+  };
+
+  const inspectTransaction = (transaction) => {
+    setPayload(transaction.payload || {
+      agentId: transaction.agentId,
+      merchant: transaction.merchant,
+      amount: transaction.amount,
+      hour: transaction.hour ?? 14,
+      riskSignal: false
+    });
+    setResult(transaction);
+    setPipeline({ step: 3, state: 'done' });
+    setActiveTab('response');
+    goto('simulator');
+  };
+
+  const exportAuditLog = () => {
+    const blob = new Blob([JSON.stringify({
+      exported_at: new Date().toISOString(),
+      source: 'agentshield.local.simulator',
+      transactions
+    }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'agentshield-audit-log.json';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify('Audit log exported as JSON.');
+  };
+
+  const testMandate = (agentId) => {
+    const mandate = mandates[agentId];
+    if (!mandate) {
+      notify('This agent has no mandate to test.');
+      return;
+    }
+    const testPayload = {
+      agentId,
+      merchant: mandate.merchants[0] || 'Unlisted merchant',
+      amount: Math.min(1000, mandate.perTxn),
+      hour: mandate.from,
+      riskSignal: false
+    };
+    setPayload(testPayload);
+    goto('simulator');
+    simulate(testPayload);
+  };
+
   const renderView = () => {
     if (view === 'simulator') return <Simulator
       agents={agents} mandates={mandates} payload={payload} setPayload={changePayload}
@@ -333,16 +501,22 @@ function App() {
       activeTab={activeTab} setActiveTab={setActiveTab} previewRequest={previewRequest}
       onScenario={chooseScenario} onRun={() => simulate(payload)}
     />;
-    if (view === 'mandates') return <Mandates agents={agents} mandates={mandates} updateMandate={updateMandate} onSimulate={() => goto('simulator')} notify={notify} />;
+    if (view === 'mandates') return <Mandates
+      agents={agents} mandates={mandates} updateMandate={updateMandate}
+      selected={mandateSelection} setSelected={setMandateSelection}
+      onRegister={() => setRegistrationOpen(true)} onToggleAccess={toggleAgentAccess}
+      onSimulate={testMandate} notify={notify}
+    />;
     if (view === 'approvals') return <Approvals
       transactions={transactions} mandates={mandates} selected={selectedApproval} setSelected={setSelectedApproval}
-      onResolve={resolveApproval} agents={agents}
+      onResolve={resolveApproval} agents={agents} threshold={threshold}
+      onInspect={inspectTransaction} onManageAgent={manageAgent} onExportAudit={exportAuditLog}
     />;
     if (view === 'models') return <Models threshold={threshold} setThreshold={setThreshold} notify={notify} />;
     return <Overview
       agents={agents} mandates={mandates} transactions={transactions} pending={pending}
       activeAgents={activeAgents} approvedToday={approvedToday} blockedToday={blockedToday}
-      onNavigate={goto}
+      onNavigate={goto} onManageAgent={manageAgent} onOpenApproval={openApproval}
     />;
   };
 
@@ -355,11 +529,16 @@ function App() {
           <span>agent<span className="brand-light">shield</span></span>
           <span className="brand-tag">KYA</span>
         </div>
-        <div className="workspace-switch">
-          <div className="workspace-icon"><Landmark size={16} /></div>
-          <div className="workspace-text"><strong>Northstar Labs</strong><span>Personal workspace</span></div>
-          <ChevronDown size={14} />
-        </div>
+        <ActionMenu
+          label="Open workspace options"
+          containerClassName="workspace-menu"
+          buttonClassName="workspace-switch"
+          trigger={<><span className="workspace-icon"><Landmark size={16} /></span><span className="workspace-text"><strong>Northstar Labs</strong><span>Personal workspace</span></span><ChevronDown size={14} /></>}
+          items={[
+            { label: 'Security overview', icon: LayoutDashboard, onSelect: () => goto('overview') },
+            { label: 'Manage mandates', icon: Fingerprint, onSelect: () => goto('mandates') }
+          ]}
+        />
         <div className="nav-label">WORKSPACE</div>
         <nav className="side-nav" aria-label="Workspace navigation">
           {navigation.map(({ id, label, icon: Icon }) => (
@@ -372,11 +551,30 @@ function App() {
         <div className="nav-label nav-label-lower">MANAGE</div>
         <button className="nav-item" onClick={() => goto('mandates')}><SlidersHorizontal size={17} /><span>Policy settings</span></button>
         <div className="sidebar-bottom">
-          <div className="workspace-health"><span className="pulse-dot" /><span>Local sandbox active</span><MoreHorizontal size={16} /></div>
+          <div className="workspace-health">
+            <span className="pulse-dot" /><span>Local sandbox active</span>
+            <ActionMenu
+              label="Local sandbox options"
+              buttonClassName="sidebar-more-button"
+              trigger={<MoreHorizontal size={16} />}
+              items={[
+                { label: 'Model benchmarks', icon: Gauge, onSelect: () => goto('models') },
+                { label: 'About local sandbox', icon: CircleHelp, onSelect: () => notify('All agent and payment activity is simulated in this browser.') }
+              ]}
+            />
+          </div>
           <div className="user-profile">
             <div className="profile-avatar">PS</div>
             <div><strong>Priya Shah</strong><span>Agent owner</span></div>
-            <MoreHorizontal size={17} />
+            <ActionMenu
+              label="Agent owner options"
+              buttonClassName="sidebar-more-button"
+              trigger={<MoreHorizontal size={17} />}
+              items={[
+                { label: 'Manage mandates', icon: Fingerprint, onSelect: () => goto('mandates') },
+                { label: 'Open approval centre', icon: CreditCard, onSelect: () => goto('approvals') }
+              ]}
+            />
           </div>
         </div>
       </aside>
@@ -391,7 +589,16 @@ function App() {
             <span className="environment-tag"><i /> SIMULATION</span>
             <button className="icon-button notification-button" aria-label={`${pending.length} pending notifications`} onClick={() => goto('approvals')}><Bell size={17} />{pending.length > 0 && <i />}</button>
             <span className="topbar-divider" />
-            <button className="avatar-button" aria-label="Open profile">PS</button>
+            <ActionMenu
+              label="Open profile"
+              buttonClassName="avatar-button"
+              trigger="PS"
+              items={[
+                { label: 'Manage mandates', icon: Fingerprint, onSelect: () => goto('mandates') },
+                { label: 'Open approval centre', icon: CreditCard, onSelect: () => goto('approvals') },
+                { label: 'About this prototype', icon: CircleHelp, onSelect: () => notify('AgentShield runs as a local-only simulation.') }
+              ]}
+            />
           </div>
         </header>
         <main className="view-content" key={view}>{renderView()}</main>
@@ -402,11 +609,12 @@ function App() {
         </footer>
       </div>
       {toast && <div className="toast" role="status"><CheckCircle2 size={16} />{toast}<button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={14} /></button></div>}
+      {registrationOpen && <AgentRegistrationDialog onClose={() => setRegistrationOpen(false)} onRegister={registerAgent} />}
     </div>
   );
 }
 
-function Overview({ agents, mandates, transactions, pending, activeAgents, approvedToday, blockedToday, onNavigate }) {
+function Overview({ agents, mandates, transactions, pending, activeAgents, approvedToday, blockedToday, onNavigate, onManageAgent, onOpenApproval }) {
   const [period, setPeriod] = useState('7 days');
   const activityData = period === '7 days' ? weeklyData : monthlyData;
   return (
@@ -455,7 +663,7 @@ function Overview({ agents, mandates, transactions, pending, activeAgents, appro
           {pending.length ? (
             <div className="attention-list">
               {pending.slice(0, 3).map((tx) => (
-                <button className="attention-item" key={tx.id} onClick={() => onNavigate('approvals')}>
+                <button className="attention-item" key={tx.id} onClick={() => onOpenApproval(tx)}>
                   <span className="attention-icon"><Clock3 size={16} /></span>
                   <span className="attention-copy"><strong>{tx.agent}</strong><span>{tx.merchant} · {inr(tx.amount)}</span></span>
                   <ArrowUpRight size={15} className="attention-arrow" />
@@ -486,7 +694,7 @@ function Overview({ agents, mandates, transactions, pending, activeAgents, appro
                 <td className="table-muted">{inr(mandate.daily)}</td>
                 <td><span className={`trust-inline ${agent.trust < 60 ? 'trust-low' : ''}`}>{agent.trust}<small>/100</small></span></td>
                 <td className="table-muted">{agent.lastSeen}</td>
-                <td><button className="table-more" aria-label={`Manage ${agent.name}`} onClick={() => onNavigate('mandates')}><ArrowRight size={15} /></button></td>
+                <td><button className="table-more" aria-label={`Manage ${agent.name}`} onClick={() => onManageAgent(agent.id)}><ArrowRight size={15} /></button></td>
               </tr>;
             })}</tbody>
           </table>
@@ -504,6 +712,7 @@ function Overview({ agents, mandates, transactions, pending, activeAgents, appro
 
 function Simulator({ agents, mandates, payload, setPayload, scenarios, pipeline, result, running, activeTab, setActiveTab, previewRequest, onScenario, onRun }) {
   const selectedAgent = agents.find((item) => item.id === payload.agentId) || agents[0];
+  const resultRules = result?.rules || [];
   const response = result ? {
     request_id: result.id.toLowerCase().replace('-', '_'),
     decision: result.decision,
@@ -610,12 +819,12 @@ function Simulator({ agents, mandates, payload, setPayload, scenarios, pipeline,
                 <div className="latency-score"><span>Decision latency</span><strong>{result.latency}<small> ms</small></strong><span className="latency-note"><Zap size={12} />Local inference</span></div>
               </div>
               <div className="rule-list">
-                <div className="rule-list-title"><span>RULE BREAKDOWN</span><span>{result.rules.filter((rule) => rule.state === 'pass').length}/{result.rules.length} passed</span></div>
-                {result.rules.map((rule) => <div className="rule-row" key={rule.name}>
+                <div className="rule-list-title"><span>RULE BREAKDOWN</span><span>{resultRules.filter((rule) => rule.state === 'pass').length}/{resultRules.length} passed</span></div>
+                {resultRules.length ? resultRules.map((rule) => <div className="rule-row" key={rule.name}>
                   <span className={`rule-state rule-${rule.state}`}>{rule.state === 'pass' ? <Check size={12} /> : rule.state === 'fail' ? <X size={12} /> : <CircleAlert size={12} />}</span>
                   <span><strong>{rule.name}</strong><small>{rule.detail}</small></span>
                   <Badge tone={rule.state === 'pass' ? 'good' : rule.state === 'fail' ? 'danger' : 'warning'}>{rule.state.toUpperCase()}</Badge>
-                </div>)}
+                </div>) : <p className="rule-empty">No rule breakdown was recorded for this earlier request.</p>}
               </div>
             </>
           ) : (
@@ -640,8 +849,7 @@ function Simulator({ agents, mandates, payload, setPayload, scenarios, pipeline,
   );
 }
 
-function Mandates({ agents, mandates, updateMandate, onSimulate, notify }) {
-  const [selected, setSelected] = useState('atlas');
+function Mandates({ agents, mandates, updateMandate, selected, setSelected, onRegister, onToggleAccess, onSimulate, notify }) {
   const [merchantDraft, setMerchantDraft] = useState('');
   const agent = agents.find((item) => item.id === selected);
   const mandate = mandates[selected];
@@ -649,9 +857,19 @@ function Mandates({ agents, mandates, updateMandate, onSimulate, notify }) {
   const spendPercent = Math.min(100, Math.round((mandate.spent / Math.max(1, mandate.daily)) * 100));
   const change = (field, value) => updateMandate(selected, field, value);
 
+  const addMerchant = () => {
+    const name = merchantDraft.trim();
+    if (!name) return;
+    if (mandate.merchants.some((item) => item.toLowerCase() === name.toLowerCase())) {
+      notify('That merchant is already on this allowlist.');
+      return;
+    }
+    change('merchants', [...mandate.merchants, name]);
+    setMerchantDraft('');
+  };
+
   const revoke = () => {
-    change('active', !mandate.active);
-    notify(mandate.active ? `${agent.name} access revoked. The simulator will reject new requests.` : `${agent.name} mandate reactivated.`);
+    onToggleAccess(selected);
   };
 
   return (
@@ -670,14 +888,24 @@ function Mandates({ agents, mandates, updateMandate, onSimulate, notify }) {
               </button>;
             })}
           </div>
-          <button className="button button-subtle add-agent" onClick={() => notify('Agent registration is represented locally in this prototype.')}><Plus size={15} />Register an agent</button>
+          <button className="button button-subtle add-agent" onClick={onRegister}><Plus size={15} />Register an agent</button>
           <div className="directory-foot"><ShieldCheck size={15} /><span>Keys stay in this browser</span><Badge tone="neutral">P-256</Badge></div>
         </section>
 
         <div className="mandate-detail">
           <section className="panel mandate-identity">
             <div className="identity-main"><AgentAvatar agent={agent} size="large" /><div><h2>{agent.name}</h2><p>{agent.type} agent · Fingerprint <code>8a:f3:1c:7d:2e:91</code></p></div></div>
-            <div className="identity-state"><Badge tone={agent.active && mandate.active ? 'good' : 'danger'} dot>{agent.active && mandate.active ? 'ACCESS ACTIVE' : 'ACCESS REVOKED'}</Badge><button className="more-button" aria-label="More agent options"><MoreHorizontal size={18} /></button></div>
+            <div className="identity-state">
+              <Badge tone={agent.active && mandate.active ? 'good' : 'danger'} dot>{agent.active && mandate.active ? 'ACCESS ACTIVE' : 'ACCESS REVOKED'}</Badge>
+              <ActionMenu
+                label="More agent options"
+                trigger={<MoreHorizontal size={18} />}
+                items={[
+                  { label: 'Test this mandate', icon: Zap, onSelect: () => onSimulate(selected) },
+                  { label: mandate.active ? 'Revoke access' : 'Restore access', icon: ShieldAlert, onSelect: revoke }
+                ]}
+              />
+            </div>
           </section>
 
           <section className="panel spending-panel">
@@ -699,7 +927,7 @@ function Mandates({ agents, mandates, updateMandate, onSimulate, notify }) {
               {mandate.merchants.map((merchant) => <span className="merchant-chip" key={merchant}><span className="merchant-dot">{merchant.slice(0, 1)}</span>{merchant}<button aria-label={`Remove ${merchant}`} onClick={() => change('merchants', mandate.merchants.filter((item) => item !== merchant))}><X size={12} /></button></span>)}
               <form className="merchant-add-form" onSubmit={(event) => { event.preventDefault(); addMerchant(); }}>
                 <input aria-label="New allowed merchant" placeholder="Add merchant" value={merchantDraft} onChange={(event) => setMerchantDraft(event.target.value)} />
-                <button className="merchant-add" type="submit"><Plus size={13} />Add</button>
+                <button className="merchant-add" type="submit" disabled={!merchantDraft.trim()}><Plus size={13} />Add</button>
               </form>
             </div>
           </section>
@@ -719,17 +947,24 @@ function Mandates({ agents, mandates, updateMandate, onSimulate, notify }) {
             <div className="revoke-copy"><span><ShieldAlert size={17} /></span><div><strong>{mandate.active ? 'Revoke agent access' : 'Agent access is revoked'}</strong><p>{mandate.active ? 'Immediately block all new requests from this identity. Existing approvals are preserved.' : 'New simulated requests from this agent will be rejected until access is restored.'}</p></div></div>
             <button className={`button ${mandate.active ? 'button-danger-outline' : 'button-subtle'}`} onClick={revoke}>{mandate.active ? 'Revoke access' : 'Restore access'}</button>
           </div>
-          <div className="mandate-actions"><span><CheckCircle2 size={14} />Changes saved automatically</span><button className="button button-primary" onClick={onSimulate}>Test this mandate <ArrowRight size={14} /></button></div>
+          <div className="mandate-actions"><span><CheckCircle2 size={14} />Changes saved automatically</span><button className="button button-primary" onClick={() => onSimulate(selected)}>Test this mandate <ArrowRight size={14} /></button></div>
         </div>
       </div>
     </div>
   );
 }
 
-function Approvals({ transactions, mandates, selected, setSelected, onResolve, agents }) {
+function Approvals({ transactions, mandates, selected, setSelected, onResolve, agents, threshold, onInspect, onManageAgent, onExportAudit }) {
+  const [queueFilter, setQueueFilter] = useState('pending');
   const held = transactions.filter((item) => item.decision === 'HOLD' && !item.final);
-  const sorted = transactions.slice(0, 12);
-  const chosen = selected || held[0] || null;
+  const queueItems = queueFilter === 'all'
+    ? transactions
+    : queueFilter === 'high'
+      ? transactions.filter((item) => item.risk >= threshold)
+      : held;
+  const chosen = selected || queueItems[0] || null;
+  const timelineItems = transactions.slice(0, 7);
+  const filterLabel = queueFilter === 'all' ? 'All activity' : queueFilter === 'high' ? 'High risk' : 'Pending only';
   return (
     <div className="page approvals-page">
       <SectionTitle title="Transaction approval centre" description="Review step-up requests and follow every agent action in one place." action={<Badge tone="warning" dot>{held.length} PENDING REVIEW</Badge>} />
@@ -742,41 +977,71 @@ function Approvals({ transactions, mandates, selected, setSelected, onResolve, a
 
       <div className="approval-layout">
         <section className="panel queue-panel">
-          <div className="panel-heading"><div><h2>Review queue</h2><p>Highest-risk requests first</p></div><button className="filter-button"><SlidersHorizontal size={14} />Filter</button></div>
-          {held.length ? held.map((tx) => <button key={tx.id} onClick={() => setSelected(tx)} className={`queue-item ${chosen?.id === tx.id ? 'queue-selected' : ''}`}>
+          <div className="panel-heading">
+            <div><h2>{queueFilter === 'pending' ? 'Review queue' : filterLabel}</h2><p>{queueFilter === 'pending' ? 'Requests awaiting a decision' : 'Filter the local request history'}</p></div>
+            <ActionMenu
+              label={`Filter requests. Current filter: ${filterLabel}`}
+              buttonClassName="filter-button"
+              trigger={<><SlidersHorizontal size={14} />{filterLabel}</>}
+              items={[
+                { label: 'Pending only', icon: Clock3, onSelect: () => { setQueueFilter('pending'); setSelected(null); } },
+                { label: 'High risk', icon: ShieldAlert, onSelect: () => { setQueueFilter('high'); setSelected(null); } },
+                { label: 'All activity', icon: Activity, onSelect: () => { setQueueFilter('all'); setSelected(null); } }
+              ]}
+            />
+          </div>
+          {queueItems.length ? queueItems.map((tx) => {
+            const status = tx.final || tx.decision;
+            const tone = status === 'APPROVED' ? 'good' : status === 'HOLD' ? 'warning' : 'danger';
+            return <button key={tx.id} onClick={() => setSelected(tx)} className={`queue-item ${chosen?.id === tx.id ? 'queue-selected' : ''}`}>
             <span className="queue-icon"><Clock3 size={16} /></span>
             <span className="queue-info"><strong>{tx.agent}</strong><small>{tx.merchant} · {tx.time}</small></span>
             <span className="queue-value">{inr(tx.amount)}<small>trust {tx.trust}/100</small></span>
-            <Badge tone="warning">REVIEW</Badge>
-          </button>) : <div className="queue-empty"><CheckCircle2 size={23} /><strong>Queue is clear</strong><span>Held requests will appear here for approval.</span></div>}
-          <div className="queue-foot">Showing {held.length} of {held.length} pending requests</div>
+            <Badge tone={tone}>{status === 'HOLD' ? 'REVIEW' : status}</Badge>
+          </button>;
+          }) : <div className="queue-empty"><CheckCircle2 size={23} /><strong>{queueFilter === 'pending' ? 'Queue is clear' : 'No matching requests'}</strong><span>{queueFilter === 'pending' ? 'Held requests will appear here for approval.' : 'Try a different filter to see more activity.'}</span></div>}
+          <div className="queue-foot">{queueFilter === 'pending' ? `Showing ${queueItems.length} of ${held.length} pending requests` : `Showing ${queueItems.length} of ${transactions.length} activity items`}</div>
         </section>
 
         <section className="panel review-panel">
           {chosen ? (() => {
             const agent = agents.find((item) => item.id === chosen.agentId);
+            const needsReview = chosen.decision === 'HOLD' && !chosen.final;
+            const status = chosen.final || chosen.decision;
+            const identityActive = Boolean(agent?.active && mandates[chosen.agentId]?.active);
             return <>
-              <div className="review-top"><div><span className="review-id">{chosen.id} · {chosen.time} IST</span><h2>Review request</h2></div><button className="more-button" aria-label="More request options"><MoreHorizontal size={18} /></button></div>
-              <div className="review-agent"><AgentAvatar agent={agent || { initials: '??', hue: 'rust' }} /><span><strong>{chosen.agent}</strong><small>{agent?.type || 'Unregistered'} agent · identity checked</small></span><Badge tone="warning" dot>STEP-UP</Badge></div>
+              <div className="review-top">
+                <div><span className="review-id">{chosen.id} · {chosen.time} IST</span><h2>{needsReview ? 'Review request' : 'Request details'}</h2></div>
+                <ActionMenu
+                  label="More request options"
+                  trigger={<MoreHorizontal size={18} />}
+                  items={[
+                    { label: 'Inspect in simulator', icon: Code2, onSelect: () => onInspect(chosen) },
+                    { label: 'Manage this agent', icon: Fingerprint, onSelect: () => onManageAgent(chosen.agentId) }
+                  ]}
+                />
+              </div>
+              <div className="review-agent"><AgentAvatar agent={agent || { initials: '??', hue: 'rust' }} /><span><strong>{chosen.agent}</strong><small>{agent?.type || 'Unregistered'} agent · access {identityActive ? 'active' : 'inactive'}</small></span><Badge tone={needsReview ? 'warning' : status === 'APPROVED' ? 'good' : 'danger'} dot>{needsReview ? 'STEP-UP' : status}</Badge></div>
               <div className="review-amount"><span>Requested payment</span><strong>{inr(chosen.amount)}</strong><small>to {chosen.merchant}</small></div>
               <div className="review-evidence">
-                <h3>Why this needs review</h3>
+                <h3>{needsReview ? 'Why this needs review' : 'Decision evidence'}</h3>
                 <div className="evidence-item"><span className="evidence-icon evidence-risk"><Activity size={14} /></span><span><strong>Trust score {chosen.trust} / 100</strong><small>{chosen.reason}</small></span></div>
-                {(chosen.rules || [{ name: 'Current mandate', detail: 'Request requires step-up review', state: 'review' }]).filter((rule) => rule.state !== 'pass').map((rule) => <div className="evidence-item" key={rule.name}><span className="evidence-icon evidence-warning"><CircleAlert size={14} /></span><span><strong>{rule.name}</strong><small>{rule.detail}</small></span></div>)}
+                {(chosen.rules || []).filter((rule) => rule.state !== 'pass').map((rule) => <div className="evidence-item" key={rule.name}><span className="evidence-icon evidence-warning"><CircleAlert size={14} /></span><span><strong>{rule.name}</strong><small>{rule.detail}</small></span></div>)}
               </div>
               <div className="review-spend"><span>Agent daily budget remaining</span><strong>{inr(Math.max(0, (mandates[chosen.agentId]?.daily || 0) - (mandates[chosen.agentId]?.spent || 0)))}</strong></div>
-              {!chosen.final && <div className="review-actions"><button className="button button-danger-outline" onClick={() => onResolve(chosen, false)}>Decline request</button><button className="button button-primary" onClick={() => onResolve(chosen, true)}><Check size={15} />Approve request</button></div>}
-              {chosen.final && <div className="review-resolved"><CheckCircle2 size={15} />Resolved as {chosen.final.toLowerCase()} in this simulation.</div>}
+              {chosen.decision === 'HOLD' && !chosen.final
+                ? <div className="review-actions"><button className="button button-danger-outline" onClick={() => onResolve(chosen, false)}>Decline request</button><button className="button button-primary" onClick={() => onResolve(chosen, true)}><Check size={15} />Approve request</button></div>
+                : <div className="review-resolved"><CheckCircle2 size={15} />Decision recorded as {(chosen.final || chosen.decision).toLowerCase()} in this simulation.</div>}
             </>;
           })() : <div className="review-placeholder"><CreditCard size={26} /><strong>Select a request</strong><span>Choose an item in the review queue to inspect its evidence.</span></div>}
         </section>
       </div>
 
       <section className="panel timeline-panel">
-        <div className="panel-heading"><div><h2>Agent activity timeline</h2><p>Recent identity checks, policy decisions, and approvals</p></div><button className="text-button">View audit log <ArrowRight size={14} /></button></div>
+        <div className="panel-heading"><div><h2>Agent activity timeline</h2><p>Recent identity checks, policy decisions, and approvals</p></div><button className="text-button" onClick={onExportAudit}>Export audit log <ArrowRight size={14} /></button></div>
         <div className="timeline">
-          {sorted.slice(0, 7).map((tx, index) => <div className="timeline-row" key={tx.id}>
-            <div className="timeline-track"><span className={`timeline-marker marker-${tx.decision.toLowerCase()}`}>{tx.decision === 'APPROVED' ? <Check size={12} /> : tx.decision === 'HOLD' ? <Clock3 size={12} /> : <X size={12} />}</span>{index < Math.min(sorted.length, 7) - 1 && <i />}</div>
+          {timelineItems.map((tx, index) => <div className="timeline-row" key={tx.id}>
+            <div className="timeline-track"><span className={`timeline-marker marker-${tx.decision.toLowerCase()}`}>{tx.decision === 'APPROVED' ? <Check size={12} /> : tx.decision === 'HOLD' ? <Clock3 size={12} /> : <X size={12} />}</span>{index < timelineItems.length - 1 && <i />}</div>
             <span className="timeline-time">{tx.time}</span>
             <span className="timeline-description"><strong>{tx.agent}</strong> requested <b>{inr(tx.amount)}</b> at <b>{tx.merchant}</b><small>{tx.reason}</small></span>
             <DecisionBadge decision={tx.decision} />
