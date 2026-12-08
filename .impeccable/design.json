@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T17:41:04.7249557+05:30",
+  "title": "Design System: AgentShield",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Authorization Citron",
+        "canonical": "#c7f36b",
+        "tonalRamp": ["#0a0c0b", "#1b2415", "#283617", "#c7f36b", "#d0ef9b"]
+      },
+      "secondary": {
+        "role": "secondary",
+        "displayName": "Signal Amber",
+        "canonical": "#e5ae59",
+        "tonalRamp": ["#0a0c0b", "#241c12", "#362916", "#e5ae59", "#f0d39a"]
+      },
+      "tertiary": {
+        "role": "tertiary",
+        "displayName": "Policy Rust",
+        "canonical": "#e07a5f",
+        "tonalRamp": ["#0a0c0b", "#281814", "#3a211b", "#e07a5f", "#f0ad98"]
+      },
+      "neutral-bg": {
+        "role": "neutral",
+        "displayName": "Obsidian",
+        "canonical": "#0a0c0b",
+        "tonalRamp": ["#0a0c0b", "#0d100e", "#101310", "#151915", "#1b201a", "#20251f", "#282d27"]
+      },
+      "neutral-text": {
+        "role": "neutral",
+        "displayName": "Paperless Text",
+        "canonical": "#e8ebe4",
+        "tonalRamp": ["#697066", "#8d9589", "#aeb5a8", "#e8ebe4", "#eff2e9"]
+      }
+    },
+    "roundedMeta": {
+      "xs": "2px",
+      "2xs": "3px",
+      "sm": "4px",
+      "control": "5px",
+      "md": "6px",
+      "lg": "7px",
+      "xl": "8px",
+      "xxl": "10px"
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Console Heading",
+        "purpose": "View titles and primary section headings."
+      },
+      "label": {
+        "displayName": "Technical Label",
+        "purpose": "Identifiers, measurements, and compact status labels."
+      }
+    },
+    "shadows": [
+      {
+        "name": "tooltip",
+        "value": "0 5px 16px #0007",
+        "purpose": "Separate chart tooltips from the plotting surface."
+      },
+      {
+        "name": "toast",
+        "value": "0 8px 24px #0008",
+        "purpose": "Lift transient confirmation above the app shell."
+      }
+    ],
+    "motion": [
+      {
+        "name": "page-enter",
+        "value": "240ms cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Short page change entrance."
+      },
+      {
+        "name": "pipeline-stage",
+        "value": "430ms per stage",
+        "purpose": "Give each local KYA stage a distinct evaluation moment."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1600px"
+      },
+      {
+        "name": "compact",
+        "value": "1220px"
+      },
+      {
+        "name": "stack",
+        "value": "980px"
+      },
+      {
+        "name": "mobile",
+        "value": "720px"
+      },
+      {
+        "name": "narrow",
+        "value": "460px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-priority action in citron.",
+      "html": "<button class=\"button button-primary\">Run evaluation</button>",
+      "css": ".button-primary { min-height: 35px; padding: 0 12px; border: 1px solid var(--citron); border-radius: var(--radius-control); background: var(--citron); color: var(--surface); font-weight: 600; } .button-primary:hover { background: var(--citron-text); }"
+    },
+    {
+      "name": "Policy Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Flat bordered surface for related controls or evidence.",
+      "html": "<section class=\"panel\">Decision evidence</section>",
+      "css": ".panel { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }"
+    },
+    {
+      "name": "Local Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Compact dark control with a clear focus treatment.",
+      "html": "<input class=\"field-input\" aria-label=\"Merchant name\" />",
+      "css": ".field-input { height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); } .field-input:focus { border-color: var(--muted); box-shadow: 0 0 0 2px var(--citron-overlay-medium); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Authorization Ledger",
+    "overview": "AgentShield is a compact operations console that traces simulated money movement through identity, mandate, and risk. It uses deep obsidian neutrals with citron authorization marks and separate amber and rust risk states. Information is dense but ordered, and model metrics remain visibly illustrative.",
+    "keyCharacteristics": [
+      "Transaction-first, tabular hierarchy.",
+      "Distinct semantic colors for allow, review, and reject.",
+      "Mono type for measurements and identifiers only.",
+      "Flat panels with thin rules and tonal layering."
+    ],
+    "rules": [
+      {
+        "name": "The Decision-State Rule",
+        "body": "Citron, amber, and rust have distinct meanings; never use them interchangeably for decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Keep panels flush to the page's tonal layers; reserve offset shadows for transient feedback.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep decision evidence close to the controls it explains.",
+      "Do label illustrative benchmark data."
+    ],
+    "donts": [
+      "Don't use purple-blue gradients or decorative glass.",
+      "Don't present local simulation as a connected banking service."
+    ]
+  }
+}
